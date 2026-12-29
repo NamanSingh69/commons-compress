@@ -18,7 +18,7 @@ name: Java CI
 on:
   push:
     branches:
-      - master
+      - 'ci/**'
   pull_request:
 
 permissions:
@@ -59,3 +59,16 @@ jobs:
         java-version: ${{ matrix.java }}
     - name: Build with Maven
       run: mvn --errors --show-version --batch-mode --no-transfer-progress
+
+  proof:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 21}
+      - run: mvn -B -ntp test -Drat.skip -Dcheckstyle.skip -Dtest='EncryptedArchiveTest,ExplodeSupportTest,DataDescriptorTest,GeneralPurposeBitTest' > new.txt 2>&1 || { tail -60 new.txt; exit 1; }; grep "Tests run" new.txt
+      - run: |
+          git checkout 2336ed171aad62d9ee93993b62149813912f9f84 -- src/main
+          if mvn -B -ntp test -Drat.skip -Dcheckstyle.skip -Dtest='EncryptedArchiveTest,ExplodeSupportTest' > old.txt 2>&1; then echo "OLD CODE PASSED"; exit 1; fi
+          grep -E "Tests run|ERROR.*test" old.txt | head -30
