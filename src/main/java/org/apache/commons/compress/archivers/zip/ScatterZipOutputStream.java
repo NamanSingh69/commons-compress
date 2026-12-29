@@ -76,6 +76,8 @@ public class ScatterZipOutputStream implements Closeable {
             entry.setSize(size);
             entry.setCrc(crc);
             entry.setMethod(zipArchiveEntryRequest.getMethod());
+            // The data is new, flags of an entry that was read from another archive do not describe it.
+            entry.setGeneralPurposeBit(new GeneralPurposeBit());
             return entry;
         }
     }
