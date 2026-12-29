@@ -114,10 +114,12 @@ public class ZipArchiveOutputStream extends ArchiveOutputStream<ZipArchiveEntry>
     private static final class EntryMetaData {
         private final long offset;
         private final boolean usesDataDescriptor;
+        private final boolean phased;
 
-        private EntryMetaData(final long offset, final boolean usesDataDescriptor) {
+        private EntryMetaData(final long offset, final boolean usesDataDescriptor, final boolean phased) {
             this.offset = offset;
             this.usesDataDescriptor = usesDataDescriptor;
+            this.phased = phased;
         }
     }
 
@@ -620,9 +622,7 @@ public class ZipArchiveOutputStream extends ArchiveOutputStream<ZipArchiveEntry>
             rewriteSizesAndCrc(actuallyNeedsZip64);
         }
 
-        if (!phased) {
-            writeDataDescriptor(entry.entry);
-        }
+        writeDataDescriptor(entry.entry);
         entry = null;
     }
 
@@ -745,7 +745,7 @@ public class ZipArchiveOutputStream extends ArchiveOutputStream<ZipArchiveEntry>
         final int zipMethod = ze.getMethod();
         final boolean encodable = zipEncoding.canEncode(ze.getName());
         ZipShort.putShort(versionNeededToExtract(zipMethod, needsZip64Extra, entryMetaData.usesDataDescriptor), buf, CFH_VERSION_NEEDED_OFFSET);
-        getGeneralPurposeBits(!encodable && fallbackToUtf8, entryMetaData.usesDataDescriptor).encode(buf, CFH_GPB_OFFSET);
+        getGeneralPurposeBits(ze, entryMetaData.phased, !encodable && fallbackToUtf8, entryMetaData.usesDataDescriptor).encode(buf, CFH_GPB_OFFSET);
 
         // compression method
         ZipShort.putShort(zipMethod, buf, CFH_METHOD_OFFSET);
@@ -840,11 +840,11 @@ public class ZipArchiveOutputStream extends ArchiveOutputStream<ZipArchiveEntry>
 
         // store method in local variable to prevent multiple method calls
         final int zipMethod = ze.getMethod();
-        final boolean dataDescriptor = usesDataDescriptor(zipMethod, phased);
+        final boolean dataDescriptor = usesDataDescriptor(ze, phased);
 
         ZipShort.putShort(versionNeededToExtract(zipMethod, hasZip64Extra(ze), dataDescriptor), buf, LFH_VERSION_NEEDED_OFFSET);
 
-        final GeneralPurposeBit generalPurposeBit = getGeneralPurposeBits(!encodable && fallbackToUtf8, dataDescriptor);
+        final GeneralPurposeBit generalPurposeBit = getGeneralPurposeBits(ze, phased, !encodable && fallbackToUtf8, dataDescriptor);
         generalPurposeBit.encode(buf, LFH_GPB_OFFSET);
 
         // compression method
@@ -1029,12 +1029,12 @@ public class ZipArchiveOutputStream extends ArchiveOutputStream<ZipArchiveEntry>
         return !encodable && fallbackToUtf8 ? ZipEncodingHelper.ZIP_ENCODING_UTF_8 : zipEncoding;
     }
 
-    private GeneralPurposeBit getGeneralPurposeBits(final boolean utfFallback, final boolean usesDataDescriptor) {
-        final GeneralPurposeBit b = new GeneralPurposeBit();
+    private GeneralPurposeBit getGeneralPurposeBits(final ZipArchiveEntry ze, final boolean phased, final boolean utfFallback,
+            final boolean usesDataDescriptor) {
+        // The data of a phased entry is copied as is, so the flags that describe it must be kept.
+        final GeneralPurposeBit b = phased ? (GeneralPurposeBit) ze.getGeneralPurposeBit().clone() : new GeneralPurposeBit();
         b.useUTF8ForNames(useUtf8Flag || utfFallback);
-        if (usesDataDescriptor) {
-            b.useDataDescriptor(true);
-        }
+        b.useDataDescriptor(usesDataDescriptor);
         return b;
     }
 
@@ -1478,8 +1478,13 @@ public class ZipArchiveOutputStream extends ArchiveOutputStream<ZipArchiveEntry>
                                                           */
     }
 
-    private boolean usesDataDescriptor(final int zipMethod, final boolean phased) {
-        return !phased && zipMethod == DEFLATED && !(out instanceof RandomAccessOutputStream);
+    private boolean usesDataDescriptor(final ZipArchiveEntry ze, final boolean phased) {
+        if (phased) {
+            // Traditional PKWARE encryption verifies the password against the time instead of the CRC if there is a data descriptor.
+            final GeneralPurposeBit b = ze.getGeneralPurposeBit();
+            return b.usesEncryption() && b.usesDataDescriptor();
+        }
+        return ze.getMethod() == DEFLATED && !(out instanceof RandomAccessOutputStream);
     }
 
     /**
@@ -1675,7 +1680,7 @@ public class ZipArchiveOutputStream extends ArchiveOutputStream<ZipArchiveEntry>
      * @throws IOException on error.
      */
     protected void writeDataDescriptor(final ZipArchiveEntry ze) throws IOException {
-        if (!usesDataDescriptor(ze.getMethod(), false)) {
+        if (!metaData.get(ze).usesDataDescriptor) {
             return;
         }
         writeCounted(DD_SIG);
@@ -1717,7 +1722,7 @@ public class ZipArchiveOutputStream extends ArchiveOutputStream<ZipArchiveEntry>
         }
 
         final byte[] localHeader = createLocalFileHeader(ze, name, encodable, phased, localHeaderStart);
-        metaData.put(ze, new EntryMetaData(localHeaderStart, usesDataDescriptor(ze.getMethod(), phased)));
+        metaData.put(ze, new EntryMetaData(localHeaderStart, usesDataDescriptor(ze, phased), phased));
         entry.localDataStart = localHeaderStart + LFH_CRC_OFFSET; // At CRC offset
         writeCounted(localHeader);
         entry.dataStart = streamCompressor.getTotalBytesWritten();
