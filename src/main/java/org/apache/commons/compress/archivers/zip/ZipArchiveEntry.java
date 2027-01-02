@@ -322,7 +322,7 @@ public class ZipArchiveEntry extends ZipEntry implements ArchiveEntry, EntryStre
     private long time = -1;
 
     /**
-     * The MS-DOS time as it was read from the archive, or -1. An extra field with a time changes {@link #getTime()}, but not this value.
+     * The MS-DOS time as it was read by {@link ZipFile}, or -1. An extra field with a time changes {@link #getTime()}, but not this value.
      */
     private long rawDosTime = -1;
 
@@ -970,7 +970,7 @@ public class ZipArchiveEntry extends ZipEntry implements ArchiveEntry, EntryStre
     /**
      * Gets the MS-DOS time as it was read from the archive.
      *
-     * @return the MS-DOS time or -1 if this entry was not read from an archive.
+     * @return the MS-DOS time or -1 if this entry was not read by a {@link ZipFile}.
      */
     long getRawDosTime() {
         return rawDosTime;
