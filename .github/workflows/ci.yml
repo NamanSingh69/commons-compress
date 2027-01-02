@@ -1,0 +1,89 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#      https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: Java CI
+
+on:
+  push:
+    branches:
+      - 'ci/**'
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      max-parallel: 20
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        java: [ 8, 21, 25 ]
+        experimental: [false]
+        
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 #v6.1.0
+      with:
+        path: ~/.m2/repository
+        key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
+        restore-keys: |
+          ${{ runner.os }}-maven-
+    - name: Set up JDK ${{ matrix.java }}
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: ${{ runner.os == 'macOS' && matrix.java == '8' && 'zulu' || 'temurin' }}
+        java-version: ${{ matrix.java }}
+    - name: Build with Maven
+      run: mvn --errors --show-version --batch-mode --no-transfer-progress
+
+  proof:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 21}
+      - name: Programs
+        run: |
+          mkdir /tmp/p; cat > /tmp/p/Copy.java <<'J'
+          import java.io.File;
+          import org.apache.commons.compress.archivers.zip.*;
+          public class Copy { public static void main(String[] a) throws Exception {
+            try (ZipFile s = ZipFile.builder().setFile(a[0]).get(); ZipArchiveOutputStream o = new ZipArchiveOutputStream(new File(a[1]))) { s.copyRawEntries(o, e -> true); } } }
+          J
+          cat > /tmp/p/go.sh <<'S'
+          CP=target/classes:$(find ~/.m2 -name 'commons-io-2*.jar' -o -name 'commons-lang3-3*.jar' | tr '\n' ':')
+          cd /tmp/p; echo hello > a.txt; echo world > b.txt; TZ=Asia/Kolkata touch -d '2026-05-05 10:11:13' a.txt b.txt
+          rm -f s.zip; TZ=Asia/Kolkata zip -q -P pw s.zip a.txt b.txt; cd - > /dev/null
+          for z in Asia/Kolkata UTC America/Los_Angeles; do rm -f /tmp/p/c.zip; java -Duser.timezone=$z -cp $CP /tmp/p/Copy.java /tmp/p/s.zip /tmp/p/c.zip
+          echo "== $z"; unzip -P pw -t /tmp/p/c.zip || true
+          python3 -c "import zipfile;z=zipfile.ZipFile('/tmp/p/c.zip');print([z.read(n,b'pw') for n in z.namelist()])" 2>&1 | tail -1; done
+          S
+      - name: With the fix
+        run: |
+          mvn -B -ntp test -Drat.skip -Dcheckstyle.skip -Dtest='EncryptedArchiveTest' > new.txt 2>&1 || { tail -60 new.txt; exit 1; }; grep "Tests run" new.txt
+          bash /tmp/p/go.sh
+      - name: With the time written as before
+        run: |
+          sed -i 's/if (phased && ze.getRawDosTime/if (false \&\& ze.getRawDosTime/' src/main/java/org/apache/commons/compress/archivers/zip/ZipArchiveOutputStream.java; git diff --stat
+          if mvn -B -ntp test -Drat.skip -Dcheckstyle.skip -Dtest='EncryptedArchiveTest' > old.txt 2>&1; then echo "OLD CODE PASSED"; exit 1; fi
+          grep -E "Tests run|ERROR.*test" old.txt | head
+          bash /tmp/p/go.sh
