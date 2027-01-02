@@ -755,7 +755,7 @@ public class ZipArchiveOutputStream extends ArchiveOutputStream<ZipArchiveEntry>
         ZipShort.putShort(zipMethod, buf, CFH_METHOD_OFFSET);
 
         // last mod. time and date
-        ZipUtil.toDosTime(ze.getTime(), buf, CFH_TIME_OFFSET);
+        writeDosTime(ze, entryMetaData.phased, buf, CFH_TIME_OFFSET);
 
         // CRC
         // compressed length
@@ -854,7 +854,7 @@ public class ZipArchiveOutputStream extends ArchiveOutputStream<ZipArchiveEntry>
         // compression method
         ZipShort.putShort(zipMethod, buf, LFH_METHOD_OFFSET);
 
-        ZipUtil.toDosTime(ze.getTime(), buf, LFH_TIME_OFFSET);
+        writeDosTime(ze, phased, buf, LFH_TIME_OFFSET);
 
         // CRC
         if (phased || !(zipMethod == DEFLATED || out instanceof RandomAccessOutputStream)) {
@@ -1691,6 +1691,15 @@ public class ZipArchiveOutputStream extends ArchiveOutputStream<ZipArchiveEntry>
     protected void writeDataDescriptor(final ZipArchiveEntry ze) throws IOException {
         if (usesDataDescriptor(ze, false)) {
             writeDataDescriptorRecord(ze);
+        }
+    }
+
+    private void writeDosTime(final ZipArchiveEntry ze, final boolean phased, final byte[] buf, final int offset) {
+        if (phased && ze.getRawDosTime() != -1 && usesDataDescriptor(ze, true)) {
+            // The password is verified against this time, so it must stay the same. An extra field or the time zone may give another one.
+            ZipLong.putLong(ze.getRawDosTime(), buf, offset);
+        } else {
+            ZipUtil.toDosTime(ze.getTime(), buf, offset);
         }
     }
 

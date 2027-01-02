@@ -32,6 +32,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.attribute.FileTime;
 import java.util.Collections;
 import java.util.List;
 
@@ -42,6 +44,16 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 class EncryptedArchiveTest {
+
+    /**
+     * Reads the MS-DOS time of the first entry from the local file header and from the central directory.
+     */
+    private static long[] readDosTimes(final Path archive) throws IOException {
+        final byte[] bytes = Files.readAllBytes(archive);
+        // The end of central directory record has 22 bytes if there is no comment.
+        final int centralDirectory = (int) ZipLong.getValue(bytes, bytes.length - 6);
+        return new long[] { ZipLong.getValue(bytes, 10), ZipLong.getValue(bytes, centralDirectory + 12) };
+    }
 
     private static byte[] readRaw(final ZipFile zipFile, final ZipArchiveEntry entry) throws IOException {
         try (InputStream inputStream = zipFile.getRawInputStream(entry)) {
@@ -93,6 +105,34 @@ class EncryptedArchiveTest {
                 assertEquals(dataDescriptor, first.getGeneralPurposeBit().usesDataDescriptor());
             }
         }
+    }
+
+    /**
+     * Tests that the copy keeps the MS-DOS time of an encrypted entry with a data descriptor if an extra field has another time. The password is verified against
+     * the MS-DOS time.
+     */
+    @Test
+    void testCopyRawEntriesKeepsDosTime() throws IOException {
+        final Path copy = tempDir.resolve("copy.zip");
+        final FileTime lastModifiedTime;
+        try (ZipFile source = ZipFile.builder().setURI(getURI("password-encrypted.zip")).get();
+                ZipArchiveOutputStream out = new ZipArchiveOutputStream(copy)) {
+            final ZipArchiveEntry entry = source.getEntries().nextElement();
+            entry.getGeneralPurposeBit().useDataDescriptor(true);
+            lastModifiedTime = FileTime.fromMillis(entry.getTime() + 3_601_000);
+            entry.setLastModifiedTime(lastModifiedTime);
+            source.copyRawEntries(out, e -> e == entry);
+        }
+        final long[] expected = readDosTimes(Paths.get(getURI("password-encrypted.zip")));
+        assertArrayEquals(expected, readDosTimes(copy));
+        // The time of the copy comes from the extra field. It must not be used if the copy is copied again.
+        final Path secondCopy = tempDir.resolve("copy2.zip");
+        try (ZipFile source = ZipFile.builder().setPath(copy).get();
+                ZipArchiveOutputStream out = new ZipArchiveOutputStream(secondCopy)) {
+            assertEquals(lastModifiedTime, source.getEntries().nextElement().getLastModifiedTime());
+            source.copyRawEntries(out, e -> true);
+        }
+        assertArrayEquals(expected, readDosTimes(secondCopy));
     }
 
     @Test

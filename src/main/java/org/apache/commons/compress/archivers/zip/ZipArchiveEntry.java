@@ -322,6 +322,11 @@ public class ZipArchiveEntry extends ZipEntry implements ArchiveEntry, EntryStre
     private long time = -1;
 
     /**
+     * The MS-DOS time as it was read from the archive, or -1. An extra field with a time changes {@link #getTime()}, but not this value.
+     */
+    private long rawDosTime = -1;
+
+    /**
      * Constructs a new instance with an empty name.
      */
     protected ZipArchiveEntry() {
@@ -479,6 +484,7 @@ public class ZipArchiveEntry extends ZipEntry implements ArchiveEntry, EntryStre
         setPlatform(entry.getPlatform());
         final GeneralPurposeBit other = entry.getGeneralPurposeBit();
         setGeneralPurposeBit(other == null ? null : (GeneralPurposeBit) other.clone());
+        setRawDosTime(entry.getRawDosTime());
     }
 
     /**
@@ -959,6 +965,15 @@ public class ZipArchiveEntry extends ZipEntry implements ArchiveEntry, EntryStre
             return getLastModifiedTime().toMillis();
         }
         return time != -1 ? time : super.getTime();
+    }
+
+    /**
+     * Gets the MS-DOS time as it was read from the archive.
+     *
+     * @return the MS-DOS time or -1 if this entry was not read from an archive.
+     */
+    long getRawDosTime() {
+        return rawDosTime;
     }
 
     /**
@@ -1507,6 +1522,15 @@ public class ZipArchiveEntry extends ZipEntry implements ArchiveEntry, EntryStre
      */
     protected void setStreamContiguous(final boolean isStreamContiguous) {
         this.isStreamContiguous = isStreamContiguous;
+    }
+
+    /**
+     * Sets the MS-DOS time as it was read from the archive.
+     *
+     * @param rawDosTime the MS-DOS time.
+     */
+    void setRawDosTime(final long rawDosTime) {
+        this.rawDosTime = rawDosTime;
     }
 
     /**

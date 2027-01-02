@@ -1569,8 +1569,9 @@ public class ZipFile implements ArchiveFile<ZipArchiveEntry> {
         ze.setMethod(ZipShort.getValue(cfhBuf, off));
         off += ZipConstants.SHORT;
 
-        final long time = ZipUtil.dosToJavaTime(ZipLong.getValue(cfhBuf, off));
-        ze.setTime(time);
+        final long dosTime = ZipLong.getValue(cfhBuf, off);
+        ze.setTime(ZipUtil.dosToJavaTime(dosTime));
+        ze.setRawDosTime(dosTime);
         off += ZipConstants.WORD;
 
         ze.setCrc(ZipLong.getValue(cfhBuf, off));
